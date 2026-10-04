@@ -3,8 +3,8 @@ File:   smoke_test_comfyui_load.py
 Brief:  Simulates ComfyUI custom node loading without launching the
         server, then composes a label end to end.
 Author: Mistress-Lukutar
-Date:   2026-09-03
-Version: v0.1.0
+Date:   2026-10-04
+Version: v0.2.0
 
 Run with ComfyUI's own python (no server launch required):
 
@@ -34,6 +34,7 @@ EXPECTED_NODES = (
     "LabelBarcode",
     "LabelQR",
     "LabelRect",
+    "LabelPOSCode",
     "LabelPreview",
     "PrintLabel",
     "SaveLabelStream",
@@ -226,7 +227,7 @@ def main() -> None:
         output_module._output_directory = lambda: tmp  # type: ignore[assignment]
         try:
             result = save_node.save(
-                label, "smoke", "high quality (low speed)", "feed", 1
+                label, "smoke", "high quality (low speed)", 1
             )
         finally:
             output_module._output_directory = real_directory  # type: ignore[assignment]
@@ -242,9 +243,29 @@ def main() -> None:
     # The print payload is byte-identical to what was saved (the RAW
     # transport itself is deliberately not exercised here).
     expected = label.to_stream(
-        quality="high quality (low speed)", finish="feed", copies=1
+        quality="high quality (low speed)", copies=1
     )
     assert expected == stream
+
+    # POS code node: presets and custom snippets become the optional
+    # start/end code inputs of Print/Save.
+    pos_node = mappings["LabelPOSCode"]()
+    (cut,) = pos_node.build("total cut (ESC i)", "")
+    (custom,) = pos_node.build("custom", "ESC d 04 # feed 4 lines")
+    assert cut == b"\x1b\x69"
+    assert custom == b"\x1b\x64\x04"
+
+    # A tall 60x80 label spans two graphic pages in one stream.
+    tall = mappings["LabelCanvas"]().create(
+        "60mm roll / 80mm label (448x640)"
+    )[0]
+    assert (tall.width_dots, tall.height_dots) == (448, 640)
+    tall_stream = tall.to_stream(
+        quality="high quality (low speed)", end_code=cut
+    )
+    assert tall_stream.count(b"\x1b\xfd") == 2  # 585 + 55 dotlines
+    assert tall_stream.count(b"\x1b\xfa") == 2
+    assert tall_stream.endswith(b"\x0a\x1b\x69")  # LF, then the cut
 
     print("SMOKE TEST PASSED: nodes load and compose a printable label")
 

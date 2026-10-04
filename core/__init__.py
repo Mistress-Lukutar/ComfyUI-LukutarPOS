@@ -2,8 +2,8 @@
 File:   __init__.py
 Brief:  Core engines of the POS label pack (torch-free, ComfyUI-free).
 Author: Mistress-Lukutar
-Date:   2026-09-03
-Version: v0.1.0
+Date:   2026-10-04
+Version: v0.2.0
 '''
 
 from __future__ import annotations
@@ -30,11 +30,8 @@ from .dithering import (
     dither,
 )
 from .escpos import (
-    FINISH_FEED,
-    FINISH_MODES,
-    FINISH_NONE,
-    FINISH_PARTIAL_CUT,
-    FINISH_TOTAL_CUT,
+    MAX_PAGES_PER_LABEL,
+    MAX_WORDS,
     MODEL_TPTCM60,
     MODEL_TPTCM112,
     PRINT_MODELS,
@@ -43,6 +40,7 @@ from .escpos import (
     QUALITY_MODES,
     QUALITY_NORMAL,
     build_label_stream,
+    max_label_height,
     pack_graphic_page,
 )
 from .label import (
@@ -52,9 +50,14 @@ from .label import (
     FIT_COVER,
     FIT_MODES,
     FIT_STRETCH,
+    LABEL_112_FULL,
     LABEL_CUSTOM,
     LABEL_SIZES,
     LABEL_60x40,
+    LABEL_60x80,
+    LABEL_60x100,
+    LABEL_112x60,
+    LABEL_112x100,
     LabelDocument,
     create_label,
     draw_barcode,
@@ -65,6 +68,17 @@ from .label import (
     load_font,
     mm_to_dots,
     prepare_image_block,
+)
+from .poscode import (
+    POS_CODE_CHOICES,
+    POS_CODE_CUSTOM,
+    POS_CODE_FEED_CUT,
+    POS_CODE_NONE,
+    POS_CODE_PARTIAL_CUT,
+    POS_CODE_PRESETS,
+    POS_CODE_TOTAL_CUT,
+    build_pos_code,
+    parse_pos_code,
 )
 from .rotate import (
     ROTATE_90_CCW,
@@ -80,11 +94,8 @@ from .transport import save_stream_file, send_raw_windows
 
 __all__ = [
     # escpos protocol
-    "FINISH_FEED",
-    "FINISH_MODES",
-    "FINISH_NONE",
-    "FINISH_PARTIAL_CUT",
-    "FINISH_TOTAL_CUT",
+    "MAX_PAGES_PER_LABEL",
+    "MAX_WORDS",
     "MODEL_TPTCM60",
     "MODEL_TPTCM112",
     "PRINT_MODELS",
@@ -93,6 +104,7 @@ __all__ = [
     "QUALITY_MODES",
     "QUALITY_NORMAL",
     "build_label_stream",
+    "max_label_height",
     "pack_graphic_page",
     # dithering
     "DITHER_FLOYD_STEINBERG",
@@ -120,7 +132,12 @@ __all__ = [
     "FIT_COVER",
     "FIT_MODES",
     "FIT_STRETCH",
+    "LABEL_112x100",
+    "LABEL_112x60",
+    "LABEL_112_FULL",
+    "LABEL_60x100",
     "LABEL_60x40",
+    "LABEL_60x80",
     "LABEL_CUSTOM",
     "LABEL_SIZES",
     "LabelDocument",
@@ -133,6 +150,16 @@ __all__ = [
     "load_font",
     "mm_to_dots",
     "prepare_image_block",
+    # POS code snippets
+    "POS_CODE_CHOICES",
+    "POS_CODE_CUSTOM",
+    "POS_CODE_FEED_CUT",
+    "POS_CODE_NONE",
+    "POS_CODE_PARTIAL_CUT",
+    "POS_CODE_PRESETS",
+    "POS_CODE_TOTAL_CUT",
+    "build_pos_code",
+    "parse_pos_code",
     # image rotation
     "ROTATE_90_CCW",
     "ROTATE_90_CW",

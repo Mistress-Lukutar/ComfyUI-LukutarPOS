@@ -2,8 +2,8 @@
 File:   label.py
 Brief:  Label document model and raster compositor (203 DPI, 1-bit).
 Author: Mistress-Lukutar
-Date:   2026-09-03
-Version: v0.1.0
+Date:   2026-10-04
+Version: v0.2.0
 
 A label is a white 1-bit canvas the width of the print head
 (448 dots on the 60 mm TPTCM60, 832 on the 112 mm TPTCM112).
@@ -15,6 +15,10 @@ Element positions and sizes are given in millimetres and converted at
 8 dots/mm (203 DPI); x grows right, y grows down, and the ``anchor``
 9-grid names which point of a block the (x, y) millimetre coordinates
 refer to.
+
+Labels taller than one graphic page (585 dotlines on the 60 mm model,
+315 on the 112 mm one) are fine: the ESC/POS builder prints them as
+consecutive page transfers, up to ``MAX_PAGES_PER_LABEL`` of them.
 '''
 
 from __future__ import annotations
@@ -35,7 +39,12 @@ from .dithering import (
     adjust_tone,
     dither,
 )
-from .escpos import build_label_stream, model_for_width, page_lines
+from .escpos import (
+    MAX_PAGES_PER_LABEL,
+    build_label_stream,
+    max_label_height,
+    model_for_width,
+)
 
 #: Print head resolution: 8 dots per mm (203 DPI).
 DOTS_PER_MM = 8.0
@@ -50,12 +59,20 @@ LABEL_60x20 = "60mm roll / 20mm label (448x160)"
 LABEL_60x60 = "60mm roll / 60mm label (448x480)"
 #: 60 mm roll, full graphic page height.
 LABEL_60_FULL = "60mm roll / full page (448x585)"
+#: 60 mm roll, 80 mm feed — taller than one graphic page.
+LABEL_60x80 = "60mm roll / 80mm label (448x640)"
+#: 60 mm roll, 100 mm feed — taller than one graphic page.
+LABEL_60x100 = "60mm roll / 100mm label (448x800)"
 #: 112 mm roll, 30 mm feed.
 LABEL_112x30 = "112mm roll / 30mm label (832x240)"
 #: 112 mm roll, 20 mm feed.
 LABEL_112x20 = "112mm roll / 20mm label (832x160)"
 #: 112 mm roll, full graphic page height.
 LABEL_112_FULL = "112mm roll / full page (832x315)"
+#: 112 mm roll, 60 mm feed — taller than one graphic page.
+LABEL_112x60 = "112mm roll / 60mm label (832x480)"
+#: 112 mm roll, 100 mm feed — taller than one graphic page.
+LABEL_112x100 = "112mm roll / 100mm label (832x800)"
 #: Custom size from the width/height widgets.
 LABEL_CUSTOM = "custom"
 #: Selectable label presets; value -> (width_dots, height_dots).
@@ -65,9 +82,13 @@ LABEL_SIZES: dict[str, tuple[int, int] | None] = {
     LABEL_60x20: (448, 160),
     LABEL_60x60: (448, 480),
     LABEL_60_FULL: (448, 585),
+    LABEL_60x80: (448, 640),
+    LABEL_60x100: (448, 800),
     LABEL_112x30: (832, 240),
     LABEL_112x20: (832, 160),
     LABEL_112_FULL: (832, 315),
+    LABEL_112x60: (832, 480),
+    LABEL_112x100: (832, 800),
     LABEL_CUSTOM: None,
 }
 
@@ -183,24 +204,28 @@ class LabelDocument:
     def to_stream(
         self,
         quality: str,
-        finish: str,
         copies: int = 1,
         model: str | None = None,
+        start_code: bytes | bytearray | memoryview | None = b"",
+        end_code: bytes | bytearray | memoryview | None = b"",
     ) -> bytes:
         '''The ESC/POS payload that prints this label.
 
         Args:
             quality: One of :data:`escpos.QUALITY_MODES`.
-            finish: One of :data:`escpos.FINISH_MODES`.
             copies: Number of label repetitions.
             model: Printer model; inferred from the width when None.
+            start_code: Raw ESC/POS bytes sent before the copies (from
+                :func:`poscode.build_pos_code`), e.g. a feed.
+            end_code: Raw ESC/POS bytes sent after the copies, e.g. a
+                total cut.
 
         Returns:
             Raw ESC/POS bytes for the transport.
         '''
         return build_label_stream(
-            self.to_bitmap(), quality=quality, finish=finish,
-            copies=copies, model=model,
+            self.to_bitmap(), quality=quality, copies=copies, model=model,
+            start_code=start_code, end_code=end_code,
         )
 
 
@@ -211,7 +236,9 @@ def create_label(
 
     Args:
         width_dots: Canvas width; must fit a print head (448/832).
-        height_dots: Canvas height; must fit the graphic page.
+        height_dots: Canvas height; labels taller than one graphic
+            page print as consecutive page transfers, up to
+            ``MAX_PAGES_PER_LABEL`` of them.
         dark_background: Start black instead of white (for white ink).
 
     Returns:
@@ -223,10 +250,12 @@ def create_label(
     model = model_for_width(width_dots)
     if width_dots < 1 or height_dots < 1:
         raise ValueError("label size must be positive")
-    if height_dots > page_lines(model):
+    max_height = max_label_height(model)
+    if height_dots > max_height:
         raise ValueError(
-            f"height {height_dots} exceeds the {page_lines(model)}-dotline"
-            " graphic page of " + model
+            f"height {height_dots} exceeds the {max_height}-dotline"
+            f" maximum of {MAX_PAGES_PER_LABEL} graphic pages on"
+            " " + model
         )
     color = 0 if dark_background else 255
     image = Image.new("1", (width_dots, height_dots), color)

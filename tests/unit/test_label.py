@@ -2,8 +2,8 @@
 File:   test_label.py
 Brief:  Label compositor tests: canvas, anchors, text, QR, images.
 Author: Mistress-Lukutar
-Date:   2026-09-03
-Version: v0.1.0
+Date:   2026-10-04
+Version: v0.2.0
 '''
 
 from __future__ import annotations
@@ -22,8 +22,17 @@ def test_create_label_geometry():
     assert bitmap.shape == (320, 448)
     assert not bitmap.any()  # white background = no ink
 
-    with pytest.raises(ValueError, match="graphic page"):
-        core.create_label(448, 586)
+    # Taller than one graphic page is fine (consecutive transfers);
+    # past four pages the printer geometry still says no.
+    assert core.create_label(448, 586).height_dots == 586
+    assert core.LABEL_SIZES[core.LABEL_60x80] == (448, 640)
+    assert core.LABEL_SIZES[core.LABEL_60x100] == (448, 800)
+    assert core.LABEL_SIZES[core.LABEL_112x60] == (832, 480)
+    assert core.LABEL_SIZES[core.LABEL_112x100] == (832, 800)
+    with pytest.raises(ValueError, match="graphic pages"):
+        core.create_label(448, 585 * 4 + 1)
+    with pytest.raises(ValueError, match="graphic pages"):
+        core.create_label(832, 315 * 4 + 1)
     with pytest.raises(ValueError, match="print head"):
         core.create_label(900, 100)
 
@@ -183,9 +192,13 @@ def test_label_to_stream_roundtrip():
     """to_stream produces the exact payload for the composed bitmap."""
     doc = core.create_label(448, 64)
     doc = core.draw_rect(doc, 0, 0, 56, 8, filled=True)
-    stream = doc.to_stream(quality="normal", finish="feed", copies=2)
+    stream = doc.to_stream(
+        quality="normal", copies=2,
+        start_code=b"\x0a", end_code=b"\x1b\x69",
+    )
     expected = build_label_stream(
-        doc.to_bitmap(), quality="normal", finish="feed", copies=2
+        doc.to_bitmap(), quality="normal", copies=2,
+        start_code=b"\x0a", end_code=b"\x1b\x69",
     )
     assert stream == expected
 

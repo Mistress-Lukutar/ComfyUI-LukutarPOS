@@ -2,8 +2,8 @@
 File:   test_nodes.py
 Brief:  Node-level tests for the torch-free label element nodes.
 Author: Mistress-Lukutar
-Date:   2026-09-03
-Version: v0.1.0
+Date:   2026-10-04
+Version: v0.2.0
 '''
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def test_all_nodes_expose_valid_input_types():
     its INPUT_TYPES raises (Label Image once referenced a dithering
     constant through the wrong module).
     """
-    assert len(NODE_CLASS_MAPPINGS) == 10
+    assert len(NODE_CLASS_MAPPINGS) == 11
     for key, node_cls in NODE_CLASS_MAPPINGS.items():
         spec = node_cls.INPUT_TYPES()
         json.dumps(spec)
@@ -48,6 +48,8 @@ def test_canvas_presets():
     assert (doc.width_dots, doc.height_dots) == (448, 320)
     big = LabelCanvasNode().create("custom", 832, 160)[0]
     assert (big.width_dots, big.height_dots) == (832, 160)
+    tall = _canvas("60mm roll / 80mm label (448x640)")
+    assert (tall.width_dots, tall.height_dots) == (448, 640)
 
 
 def test_text_node_chain():

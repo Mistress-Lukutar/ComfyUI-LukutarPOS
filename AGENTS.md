@@ -7,36 +7,42 @@ mode** (`ESC FD` raster transfer + `ESC FA` print).
 
 Nodes (menu category `Lukutar/POS`):
 **Label Canvas** — starts the immutable `LABEL` document (stock presets
-or custom dot size, optional dark background); **Label Image** —
-dithers one IMAGE frame into a mm box (contain/cover/stretch,
-Floyd-Steinberg / Bayer / threshold, tone controls before dithering);
-**Label Image Rotate** — rotates an IMAGE batch so its orientation
-matches the label (auto aspect-ratio comparison or fixed 90/180);
-**Label Text** — TTF text (bundled DejaVu faces, Cyrillic-safe, fake
-bold, 9-grid anchor, per-line align); **Label Barcode** — CODE128 /
-CODE39 / EAN-13 / EAN-8 / UPC-A / ITF / CODABAR rendered into the
-bitmap with auto checksums and optional HRI; **Label QR Code** —
-segno-rendered QR; **Label Line / Frame** — rectangle outline or filled
-block; **Label Preview** — in-node pixel-exact preview (output node,
-pass-through `LABEL` + `IMAGE` out, PNG carries prompt/workflow
-metadata); **Print Label /
-Windows RAW** — RAW-spooler printing with quality/finish/copies;
-**Save Label Stream / ESC-POS** — writes the raw payload to a file.
+including tall 60×80/60×100 stickers, or custom dot size, optional
+dark background); **Label Image** — dithers one IMAGE frame into a mm
+box (contain/cover/stretch, Floyd-Steinberg / Bayer / threshold, tone
+controls before dithering); **Label Image Rotate** — rotates an IMAGE
+batch so its orientation matches the label (auto aspect-ratio
+comparison or fixed 90/180); **Label Text** — TTF text (bundled DejaVu
+faces, Cyrillic-safe, fake bold, 9-grid anchor, per-line align);
+**Label Barcode** — CODE128 / CODE39 / EAN-13 / EAN-8 / UPC-A / ITF /
+CODABAR rendered into the bitmap with auto checksums and optional HRI;
+**Label QR Code** — segno-rendered QR; **Label Line / Frame** —
+rectangle outline or filled block; **Label POS Code** — builds an
+`ESCPOS` bytes snippet from action presets (feed, cuts) or a parsed
+custom field (hex bytes, `ESC`/`GS`/`LF` mnemonics, quoted text —
+grammar in `core/poscode.py`); **Label Preview** — in-node pixel-exact
+preview (output node, pass-through `LABEL` + `IMAGE` out, PNG carries
+prompt/workflow metadata); **Print Label /
+Windows RAW** — RAW-spooler printing with quality/copies and optional
+`start_code`/`end_code` `ESCPOS` inputs sent before/after the payload;
+**Save Label Stream / ESC-POS** — writes the raw payload (same
+start/end code inputs) to a file.
 
-The nodes' behavioral contract (inputs, units, anchor semantics, ESC/POS
-command subset) is specified in `README.md`; keep the README in sync
-with any behavior change.
+The nodes' behavioral contract (inputs, units, anchor semantics,
+ESC/POS command subset, POS-code grammar) is specified in `README.md`;
+keep the README in sync with any behavior change.
 
 ## Layout & architecture boundaries
 
 - `core/` — pure engines: `label.py` (1-bit compositor, PIL),
   `dithering.py`, `rotate.py` (aspect-ratio quarter-turn selection),
   `barcode.py` (module matrices, python-barcode
-  charsets), `escpos.py` (byte-stream builder, no I/O), `transport.py`
-  (Windows RAW spooler + file sink). **No ComfyUI imports, no torch** —
-  must stay importable and unit-testable on any plain python that has
-  numpy, Pillow, segno and python-barcode. pywin32 is imported lazily
-  inside `send_raw_windows`.
+  charsets), `escpos.py` (byte-stream builder, no I/O),
+  `poscode.py` (POS-code snippet parser + presets),
+  `transport.py` (Windows RAW spooler + file sink). **No ComfyUI
+  imports, no torch** — must stay importable and unit-testable on any
+  plain python that has numpy, Pillow, segno and python-barcode.
+  pywin32 is imported lazily inside `send_raw_windows`.
 - `nodes/` — ComfyUI node classes (`INPUT_TYPES`, tensor glue). The
   element nodes are torch-free; only `Label Image` touches a tensor,
   exclusively through `utils/images.py`. ComfyUI imports must be lazy
@@ -45,7 +51,8 @@ with any behavior change.
 - `utils/` — torch IMAGE-tensor ⇄ numpy conversion helpers (torch
   imported lazily inside the functions).
 - `web/` — frontend extension served via `WEB_DIRECTORY` (Label Canvas
-  greys out the dot-size widgets unless the preset is `custom`).
+  greys out the dot-size widgets unless the preset is `custom`; Label
+  POS Code greys out the custom field unless the preset is `custom`).
 - `assets/fonts/` — bundled DejaVu TTFs resolvable by name (`""`,
   `bold`, `mono`); any absolute .ttf/.otf path also works.
 - `tests/unit/` — engine + node tests, torch-free.
@@ -68,7 +75,12 @@ suffix).
 - ESC/POS subset follows the printer manual rev 1.35 §3.2.2; the G
   model (448 dots, 28 words/dotline, 585 dotlines) vs H model (832/52/
   315) geometry lives in `core/escpos.py`, and the model is inferred
-  from the label width. One `ESC FD` transfer ≤ 16384 words.
+  from the label width. One `ESC FD` transfer ≤ 16384 words; labels
+  taller than one graphic page (up to `MAX_PAGES_PER_LABEL` = 4) are
+  split into consecutive `ESC FD` + `ESC FA` transfers inside
+  `build_label_stream`. Cut/feed commands travel as user `ESCPOS`
+  start/end code (`core/poscode.py`), not as a stream-builder finish
+  enum.
 - Barcodes and QR are rasterized into the bitmap (no native `GS k` /
   `GS ( k` commands) so preview matches print exactly.
 

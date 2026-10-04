@@ -2,11 +2,13 @@
 File:   label_output.py
 Brief:  ComfyUI output nodes: preview, Windows RAW print, stream save.
 Author: Mistress-Lukutar
-Date:   2026-09-03
-Version: v0.1.0
+Date:   2026-10-04
+Version: v0.2.0
 
 Print and Save are OUTPUT_NODEs — they run for their side effect even
-when nothing consumes their outputs. torch and ComfyUI modules are
+when nothing consumes their outputs. Both take optional ``ESCPOS``
+start/end code snippets (from the Label POS Code node) that are sent
+before and after the label payload. torch and ComfyUI modules are
 imported lazily so the module imports on any plain python.
 '''
 
@@ -186,9 +188,12 @@ class LabelPreviewNode:
 class PrintLabelNode:
     '''Print the label on a Windows POS printer through the RAW spooler.
 
-    Builds the ESC/POS graphic-page payload (``ESC x`` quality,
-    ``ESC FD`` raster, ``ESC FA`` print, optional cut) and sends it
-    verbatim to the named Windows printer, e.g. ``Custom_TPTCM60``.
+    Builds the ESC/POS graphic-page payload (``ESC x`` quality, ``ESC
+    FD`` raster — split into consecutive transfers for labels taller
+    than one graphic page — ``ESC FA`` print) and sends it verbatim to
+    the named Windows printer, e.g. ``Custom_TPTCM60``. Optional
+    ``start_code`` / ``end_code`` inputs (Label POS Code) run before
+    and after the payload — feed, cash-drawer kick, total cut, ...
     Also returns the printed bitmap as an IMAGE preview.
     '''
 
@@ -197,7 +202,7 @@ class PrintLabelNode:
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, dict[str, tuple]]:
-        from ..core import FINISH_FEED, FINISH_MODES, QUALITY_HIGH, QUALITY_MODES
+        from ..core import QUALITY_HIGH, QUALITY_MODES
 
         return {
             "required": {
@@ -222,16 +227,6 @@ class PrintLabelNode:
                         ),
                     },
                 ),
-                "finish": (
-                    list(FINISH_MODES),
-                    {
-                        "default": FINISH_FEED,
-                        "tooltip": (
-                            "What happens after the label: nothing, feed,"
-                            " total or partial cut (cut needs a cutter)"
-                        ),
-                    },
-                ),
                 "copies": (
                     "INT",
                     {
@@ -239,6 +234,26 @@ class PrintLabelNode:
                         "min": 1,
                         "max": 999,
                         "tooltip": "Print the same label N times",
+                    },
+                ),
+            },
+            "optional": {
+                "start_code": (
+                    "ESCPOS",
+                    {
+                        "tooltip": (
+                            "ESC/POS bytes sent before printing (Label"
+                            " POS Code): feed, initialize, drawer kick..."
+                        ),
+                    },
+                ),
+                "end_code": (
+                    "ESCPOS",
+                    {
+                        "tooltip": (
+                            "ESC/POS bytes sent after printing (Label"
+                            " POS Code): total/partial cut, feed..."
+                        ),
                     },
                 ),
             },
@@ -253,8 +268,9 @@ class PrintLabelNode:
         label: core.LabelDocument,
         printer_name: str,
         quality: str,
-        finish: str,
         copies: int,
+        start_code: bytes | None = None,
+        end_code: bytes | None = None,
     ) -> tuple[Any]:
         '''Send the label to the printer and return the preview.
 
@@ -262,13 +278,19 @@ class PrintLabelNode:
             label: The document to print.
             printer_name: Windows printer (driver) name.
             quality: One of :data:`core.QUALITY_MODES`.
-            finish: One of :data:`core.FINISH_MODES`.
             copies: Repetitions of the whole payload.
+            start_code: Optional ESC/POS bytes sent before the payload.
+            end_code: Optional ESC/POS bytes sent after the payload.
 
         Returns:
             One-element tuple with the printed bitmap as IMAGE.
         '''
-        stream = label.to_stream(quality=quality, finish=finish, copies=1)
+        stream = label.to_stream(
+            quality=quality,
+            copies=1,
+            start_code=start_code,
+            end_code=end_code,
+        )
         bar = _make_progress_bar(copies)
         for i in range(copies):
             send_raw_windows(printer_name, stream)
@@ -283,9 +305,10 @@ class PrintLabelNode:
 class SaveLabelStreamNode:
     '''Save the raw ESC/POS payload to a file (debug / other transports).
 
-    Writes the exact bytes Print Label would send — useful to inspect
-    the stream, archive label templates, or print from any external
-    tool that can push bytes to the device.
+    Writes the exact bytes Print Label would send — including optional
+    ``ESCPOS`` start/end code snippets wired from Label POS Code —
+    useful to inspect the stream, archive label templates, or print
+    from any external tool that can push bytes to the device.
     '''
 
     CATEGORY = "Lukutar/POS"
@@ -293,7 +316,7 @@ class SaveLabelStreamNode:
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, dict[str, tuple]]:
-        from ..core import FINISH_FEED, FINISH_MODES, QUALITY_HIGH, QUALITY_MODES
+        from ..core import QUALITY_HIGH, QUALITY_MODES
 
         return {
             "required": {
@@ -309,10 +332,6 @@ class SaveLabelStreamNode:
                     list(QUALITY_MODES),
                     {"default": QUALITY_HIGH},
                 ),
-                "finish": (
-                    list(FINISH_MODES),
-                    {"default": FINISH_FEED},
-                ),
                 "copies": (
                     "INT",
                     {
@@ -320,6 +339,26 @@ class SaveLabelStreamNode:
                         "min": 1,
                         "max": 999,
                         "tooltip": "Repeat the payload N times in the file",
+                    },
+                ),
+            },
+            "optional": {
+                "start_code": (
+                    "ESCPOS",
+                    {
+                        "tooltip": (
+                            "ESC/POS bytes written before the payload"
+                            " (Label POS Code)"
+                        ),
+                    },
+                ),
+                "end_code": (
+                    "ESCPOS",
+                    {
+                        "tooltip": (
+                            "ESC/POS bytes written after the payload"
+                            " (Label POS Code)"
+                        ),
                     },
                 ),
             },
@@ -335,8 +374,9 @@ class SaveLabelStreamNode:
         label: core.LabelDocument,
         filename_prefix: str,
         quality: str,
-        finish: str,
         copies: int,
+        start_code: bytes | None = None,
+        end_code: bytes | None = None,
     ) -> dict[str, tuple[str] | list[str]]:
         '''Serialize the label and write it next to ComfyUI's output.
 
@@ -344,13 +384,19 @@ class SaveLabelStreamNode:
             label: The document to serialize.
             filename_prefix: File name prefix before the counter.
             quality: One of :data:`core.QUALITY_MODES`.
-            finish: One of :data:`core.FINISH_MODES`.
             copies: Repetitions of the payload inside the file.
+            start_code: Optional ESC/POS bytes before the payload.
+            end_code: Optional ESC/POS bytes after the payload.
 
         Returns:
             Result dict: the file path plus a UI text annotation.
         '''
-        stream = label.to_stream(quality=quality, finish=finish, copies=copies)
+        stream = label.to_stream(
+            quality=quality,
+            copies=copies,
+            start_code=start_code,
+            end_code=end_code,
+        )
         path = save_stream_file(
             stream, _output_directory(), filename_prefix
         )

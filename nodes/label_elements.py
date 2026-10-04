@@ -3,8 +3,8 @@ File:   label_elements.py
 Brief:  ComfyUI nodes that build the label: canvas, image, text,
         barcode, QR code, rectangle.
 Author: Mistress-Lukutar
-Date:   2026-09-03
-Version: v0.1.0
+Date:   2026-10-04
+Version: v0.2.0
 
 Every element node takes a LABEL (and its payload) and returns a new
 LABEL — a pass-through chain, so a label is assembled by wiring
@@ -64,15 +64,20 @@ def _ink(value: str) -> bool:
 class LabelCanvasNode:
     '''Start a label — the blank page every element is drawn on.
 
-    Picks a stock preset (60 mm or 112 mm roll, common feed lengths)
-    or a custom size in print dots. The canvas is 1-bit at 203 DPI
-    (8 dots/mm); 60 mm stock has a 448-dot (56 mm) printable width.
+    Picks a stock preset (60 mm or 112 mm roll, common feed lengths,
+    including tall stickers like 60x80) or a custom size in print dots.
+    The canvas is 1-bit at 203 DPI (8 dots/mm); 60 mm stock has a
+    448-dot (56 mm) printable width. Labels taller than one graphic
+    page (585 dotlines at 60 mm, 315 at 112 mm) print as consecutive
+    page transfers.
     '''
 
     CATEGORY = "Lukutar/POS"
 
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, dict[str, tuple]]:
+        from ..core import MODEL_TPTCM60, max_label_height
+
         return {
             "required": {
                 "size": (
@@ -101,8 +106,13 @@ class LabelCanvasNode:
                     {
                         "default": 320,
                         "min": 1,
-                        "max": 585,
-                        "tooltip": "Canvas height in dotlines (size=custom)",
+                        "max": max_label_height(MODEL_TPTCM60),
+                        "tooltip": (
+                            "Canvas height in dotlines (size=custom);"
+                            " tall labels print as consecutive page"
+                            " transfers (585/page at 60mm, 315 at 112mm,"
+                            " 4 pages max)"
+                        ),
                     },
                 ),
                 "dark_background": (
