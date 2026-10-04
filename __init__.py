@@ -2,13 +2,13 @@
 File:   __init__.py
 Brief:  ComfyUI-LukutarPOS custom node pack entry point.
 Author: Mistress-Lukutar
-Date:   2026-09-03
-Version: v0.1.0
+Date:   2026-10-04
+Version: v0.3.0
 '''
 
 from __future__ import annotations
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 #: Frontend extension files (ComfyUI serves them to the browser).
 WEB_DIRECTORY = "./web"
